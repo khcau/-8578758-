@@ -1,0 +1,50 @@
+# LibreChat configuration
+# Подробнее: https://www.librechat.ai/docs/configuration/librechat_yaml
+
+version: 1.2.4
+cache: true
+
+interface:
+  privacyPolicy:
+    externalUrl: 'https://librechat.ai/privacy-policy'
+    openNewTab: true
+  termsOfService:
+    externalUrl: 'https://librechat.ai/tos'
+    openNewTab: true
+  endpointsMenu: true
+  modelSelect: true
+  parameters: true
+  sidePanel: true
+  presets: true
+  prompts: true
+  bookmarks: true
+  multiConvo: true
+  agents: true
+
+# Регистрация
+registration:
+  socialLogins: []
+  # Опционально: разрешить регистрацию только с определённых доменов
+  # allowedDomains:
+  #   - "yourdomain.com"
+
+# Дефолтное поведение для всех Endpoint
+endpoints:
+  # Anthropic настраивается через .env (ANTHROPIC_API_KEY, ANTHROPIC_REVERSE_PROXY, ANTHROPIC_MODELS)
+  # Здесь только небольшие тюнинги
+  anthropic:
+    streamRate: 35
+    titleModel: 'claude-haiku-4-5'
+    titleConvo: true
+
+  # Кастомные endpoints (если захочешь добавить ещё какой-нибудь OpenAI-совместимый прокси)
+  # custom:
+  #   - name: "freemodel-openai"
+  #     apiKey: "${FREEMODEL_OPENAI_KEY}"
+  #     baseURL: "https://api.freemodel.dev/v1"
+  #     models:
+  #       default: ["gpt-5.5", "gpt-5.5-codex"]
+  #       fetch: false
+  #     titleConvo: true
+  #     titleModel: "gpt-5.5"
+  #     modelDisplayLabel: "FreeModel"

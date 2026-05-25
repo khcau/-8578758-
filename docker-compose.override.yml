@@ -1,0 +1,14 @@
+# LibreChat docker-compose override
+# Этот файл подхватывается автоматически вместе с основным docker-compose.yml из репо LibreChat
+# Подробнее: https://www.librechat.ai/docs/configuration/dockerfile_overrides
+
+services:
+  api:
+    # Пробрасываем наш librechat.yaml в контейнер
+    volumes:
+      - type: bind
+        source: ./librechat.yaml
+        target: /app/librechat.yaml
+    # Если хочется поменять порт наружу (например, не светить 3080) — раскомментируй
+    # ports:
+    #   - "127.0.0.1:3080:3080"
