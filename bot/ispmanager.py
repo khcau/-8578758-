@@ -91,14 +91,37 @@ async def get_mailbox_info(email: str) -> dict:
     return result
 
 
-async def list_domains() -> list[str]:
-    root = await _request("domain")
-    domains = []
+async def list_email_domains() -> list[str]:
+    """List domains for which mailboxes can be created.
+
+    Uses the ISPmanager `emaildomain` function (mail-enabled domains),
+    NOT `domain` (web/DNS domains). Mailboxes can only be created on
+    domains that have the mail service enabled in the panel.
+    """
+    root = await _request("emaildomain")
+    domains: list[str] = []
     for elem in root.findall(".//elem"):
-        name_el = elem.find("name")
-        if name_el is not None and name_el.text:
-            domains.append(name_el.text)
-    return domains
+        # Different ISPmanager versions return the domain name under
+        # different tags. Try the most common ones in priority order.
+        for tag in ("name", "domain", "elid"):
+            el = elem.find(tag)
+            if el is not None and el.text and el.text.strip():
+                domains.append(el.text.strip())
+                break
+    # Dedup while preserving order
+    seen: set[str] = set()
+    unique: list[str] = []
+    for d in domains:
+        key = d.lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(d)
+    return unique
+
+
+# Backwards-compatible alias.
+async def list_domains() -> list[str]:
+    return await list_email_domains()
 
 
 async def set_autoresponder(

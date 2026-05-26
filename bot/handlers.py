@@ -118,6 +118,81 @@ async def _safe_answer(callback: CallbackQuery, *args, **kwargs) -> None:
         await callback.answer(*args, **kwargs)
 
 
+async def _resolve_email_domains(
+    callback: CallbackQuery,
+) -> list[str] | None:
+    """Return the list of domains usable for mailbox creation.
+
+    Behavior:
+    - Always tries ISPmanager (`emaildomain`) first — this is the source of truth
+      for which domains have the mail service enabled.
+    - If ``DOMAINS`` is set in ``.env``, it is treated as an *allowlist*: the
+      ISP list is filtered down to those names (case-insensitive). This lets
+      you hide some domains from the bot without removing them from ISPmanager.
+    - If ISPmanager is unreachable, falls back to ``config.domains`` (env list)
+      so the bot remains usable.
+    - If both fail, shows a clear error message and returns ``None``.
+
+    Returns ``None`` only when an error message has already been sent to the
+    user. Otherwise returns a (possibly empty) deduped list.
+    """
+    isp_domains: list[str] = []
+    isp_error: Exception | None = None
+    try:
+        isp_domains = await ispmanager.list_email_domains()
+    except Exception as e:
+        logger.exception("Failed to list email domains from ISPmanager")
+        isp_error = e
+
+    allowlist = config.domains
+    if isp_domains:
+        if allowlist:
+            allow_lower = {d.lower() for d in allowlist}
+            filtered = [d for d in isp_domains if d.lower() in allow_lower]
+            if filtered:
+                domains = filtered
+            else:
+                # The allowlist filtered everything out — the user probably
+                # has stale names in .env. Use the ISP list anyway so they
+                # aren't stuck, and log a warning.
+                logger.warning(
+                    "DOMAINS allowlist %s does not match any ISP email "
+                    "domains %s; using ISP list as-is",
+                    allowlist,
+                    isp_domains,
+                )
+                domains = list(isp_domains)
+        else:
+            domains = list(isp_domains)
+    elif allowlist:
+        # ISP failed but the user has a manual list — use it.
+        domains = list(allowlist)
+    else:
+        await _safe_edit(
+            callback,
+            (
+                "❌ Не удалось получить список доменов из ISPmanager"
+                + (f": {isp_error}" if isp_error else "")
+                + "\n\nДобавьте домены в переменную <code>DOMAINS</code> "
+                "в файле .env или проверьте подключение к панели."
+            ),
+            reply_markup=back_to_main(),
+            parse_mode="HTML",
+        )
+        await _safe_answer(callback)
+        return None
+
+    # Final dedup preserving order
+    seen: set[str] = set()
+    out: list[str] = []
+    for d in domains:
+        key = d.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(d)
+    return out
+
+
 # ── Start / Main Menu ──
 
 
@@ -159,18 +234,19 @@ async def cb_main_menu(callback: CallbackQuery) -> None:
 @router.callback_query(F.data == "create_mailbox")
 @_admin_check
 async def cb_create_mailbox(callback: CallbackQuery) -> None:
-    domains = config.domains
+    domains = await _resolve_email_domains(callback)
+    if domains is None:
+        return
     if not domains:
-        try:
-            domains = await ispmanager.list_domains()
-        except Exception as e:
-            await _safe_edit(
-                callback,
-                f"❌ Ошибка получения доменов: {e}",
-                reply_markup=back_to_main(),
-            )
-            await _safe_answer(callback)
-            return
+        await _safe_edit(
+            callback,
+            "❌ Нет доступных доменов для создания почты.\n"
+            "Добавьте почтовый домен в ISPmanager (раздел «Почта → "
+            "Почтовые домены») или укажите его в DOMAINS в .env.",
+            reply_markup=back_to_main(),
+        )
+        await _safe_answer(callback)
+        return
     await _safe_edit(callback, "Выберите домен:", reply_markup=domain_select(domains, "create"))
     await _safe_answer(callback)
 
@@ -720,29 +796,31 @@ async def cb_mass_create(callback: CallbackQuery) -> None:
 @_admin_check
 async def cb_mass_count(callback: CallbackQuery) -> None:
     count = int(callback.data.split(":")[1])
-    domains = config.domains
+    domains = await _resolve_email_domains(callback)
+    if domains is None:
+        return
     if not domains:
-        try:
-            domains = await ispmanager.list_domains()
-        except Exception as e:
-            await _safe_edit(callback, f"❌ Ошибка: {e}", reply_markup=back_to_main())
-            await _safe_answer(callback)
-            return
+        await _safe_edit(
+            callback,
+            "❌ Нет доступных доменов для создания почты.",
+            reply_markup=back_to_main(),
+        )
+        await _safe_answer(callback)
+        return
     if len(domains) == 1:
         await _do_mass_create(callback, domains[0], count)
     else:
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text=f"🌐 {d}",
-                        callback_data=f"mass_domain:{count}:{d}",
-                    )
-                ]
-                for d in domains
-            ]
-            + [[InlineKeyboardButton(text="◀️ Назад", callback_data="main_menu")]]
-        )
+        buttons = []
+        for d in domains:
+            cb_data = f"mass_domain:{count}:{d}"
+            # Telegram allows up to 64 bytes in callback_data; skip too-long
+            # domains rather than crashing the whole keyboard.
+            if len(cb_data.encode("utf-8")) > 64:
+                logger.warning("Skipping domain %r in mass picker (callback_data too long)", d)
+                continue
+            buttons.append([InlineKeyboardButton(text=f"🌐 {d}", callback_data=cb_data)])
+        buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="main_menu")])
+        kb = InlineKeyboardMarkup(inline_keyboard=buttons)
         await _safe_edit(callback, "Выберите домен:", reply_markup=kb)
     await _safe_answer(callback)
 

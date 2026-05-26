@@ -22,10 +22,16 @@ def main_menu() -> InlineKeyboardMarkup:
 
 def domain_select(domains: list[str], action: str = "create") -> InlineKeyboardMarkup:
     buttons = []
+    prefix = f"domain_{action}:"
     for domain in domains:
+        callback_data = f"{prefix}{domain}"
+        # Telegram requires callback_data <= 64 bytes. Skip domains whose
+        # button would exceed the limit instead of crashing the keyboard.
+        if len(callback_data.encode("utf-8")) > 64:
+            continue
         buttons.append([InlineKeyboardButton(
             text=f"🌐 {domain}",
-            callback_data=f"domain_{action}:{domain}",
+            callback_data=callback_data,
         )])
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="main_menu")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
