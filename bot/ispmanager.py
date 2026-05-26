@@ -58,10 +58,18 @@ async def list_mailboxes() -> list[dict]:
 
 
 async def create_mailbox(name: str, domain: str, password: str) -> None:
+    # IMPORTANT: ISPmanager 6 (dragon theme) expects the field to be called
+    # `domainname`, not `domain`. If we send `domain`, ISPmanager silently
+    # ignores it and falls back to the first available email domain
+    # (typically the oldest one), which is the bug that caused every mailbox
+    # to land on the same domain regardless of user choice.
+    # We send `domainname` as the canonical name and also pass `domain` for
+    # backwards compatibility with other ISPmanager builds.
     await _request(
         "email.edit",
         sok="yes",
         name=name,
+        domainname=domain,
         domain=domain,
         passwd=password,
         confirm=password,
